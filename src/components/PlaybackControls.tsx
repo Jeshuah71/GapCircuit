@@ -1,5 +1,6 @@
 import type { PlaybackStatus } from '../hooks/playback'
 import { formatClock } from './format'
+import { SegmentedRadio } from './SegmentedRadio'
 
 type Props = {
   status: PlaybackStatus
@@ -29,7 +30,7 @@ export function PlaybackControls(props: Props) {
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0
 
   return (
-    <section className="card" aria-labelledby="playback-heading">
+    <section className="card playback" aria-labelledby="playback-heading">
       <div className="card-head">
         <h2 id="playback-heading">Playback</h2>
         <span className={`status-pill status-${status}`} data-testid="playback-status">
@@ -37,6 +38,7 @@ export function PlaybackControls(props: Props) {
         </span>
       </div>
 
+      <div className="playback-body">
       <div className="clock">
         <span className="clock-label">Simulation time</span>
         <span className="clock-value" data-testid="sim-clock" aria-live="off">
@@ -77,20 +79,14 @@ export function PlaybackControls(props: Props) {
         <span className="field-label" id="speed-label">
           Playback speed
         </span>
-        <div className="segmented" role="radiogroup" aria-labelledby="speed-label">
-          {speeds.map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="radio"
-              aria-checked={s === speed}
-              className={s === speed ? 'segment active' : 'segment'}
-              onClick={() => props.onSpeedChange(s)}
-            >
-              {s}×
-            </button>
-          ))}
-        </div>
+        <SegmentedRadio
+          name="playback-speed"
+          labelledBy="speed-label"
+          options={speeds.map((s) => ({ value: s, label: `${s}×` }))}
+          value={speed}
+          onChange={props.onSpeedChange}
+        />
+      </div>
       </div>
     </section>
   )

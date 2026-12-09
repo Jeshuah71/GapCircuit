@@ -2,7 +2,7 @@ import { stepSimulation } from '../simulation/engine'
 import type { SimulationState } from '../simulation/types'
 
 /**
- * Pure playback helpers for useSimulationPlayback.
+ * Pure playback helpers for useComparisonPlayback.
  *
  * Playback never moves buses itself: it only decides *how many* times to call
  * the engine's stepSimulation() for a given amount of wall-clock time, keeping

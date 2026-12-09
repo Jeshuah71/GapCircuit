@@ -1,10 +1,14 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { ComparisonCharts } from '../../src/components/ComparisonCharts'
+import { DetailPanel } from '../../src/components/DetailPanel'
 import { EventLog } from '../../src/components/EventLog'
 import { FleetPanel } from '../../src/components/FleetPanel'
-import { PassengerStats } from '../../src/components/PassengerStats'
-import { PendingPanel } from '../../src/components/PendingPanel'
+import { ComparisonTable } from '../../src/components/ComparisonTable'
+import { comparisonRows } from '../../src/components/comparisonRows'
 import { PlaybackControls } from '../../src/components/PlaybackControls'
 import { RouteMap } from '../../src/components/RouteMap'
 import { TrafficPanel } from '../../src/components/TrafficPanel'
@@ -19,7 +23,9 @@ import {
 import { DEFAULT_CONFIG, DEFAULT_ROUTE, PARAM_LIMITS, PLAYBACK_SPEEDS } from '../../src/data/defaultScenario'
 import { advanceSteps } from '../../src/hooks/playback'
 import { initializeSimulation } from '../../src/simulation/engine'
-import { currentTrafficFactors, passengerSummary } from '../../src/simulation/selectors'
+import { computeMetrics } from '../../src/simulation/metrics'
+import { currentTrafficFactors } from '../../src/simulation/selectors'
+import { advanceComparison, createComparison } from '../../src/hooks/comparison'
 
 const count = (html: string, needle: string) => html.split(needle).length - 1
 const noop = () => {}
@@ -112,6 +118,18 @@ describe('RouteMap', () => {
     expect(state.route.stops.some((s) => s.waitingPassengers.length > 0)).toBe(true)
   })
 
+  it('has a compact side-by-side variant with queue counts and strategy tagging', () => {
+    const state = advanceSteps(initializeSimulation(DEFAULT_ROUTE, { ...DEFAULT_CONFIG, strategy: 'optimized' }), 900)
+    const html = renderToStaticMarkup(
+      createElement(RouteMap, { state, trafficFactors: currentTrafficFactors(state), compact: true, label: 'Headway holding' }),
+    )
+    expect(html).toContain('class="route-map compact"')
+    expect(html).toContain('data-strategy="optimized"')
+    expect(html).toContain('aria-label="Headway holding: Meridian Loop')
+    expect(html).not.toContain('map-stop-name')
+    expect(count(html, 'data-testid="stop-waiting"')).toBe(8)
+  })
+
   it('colours one traffic segment per stop pair from the current factors', () => {
     const state = initializeSimulation(DEFAULT_ROUTE, DEFAULT_CONFIG)
     const html = renderMap(state)
@@ -133,21 +151,6 @@ describe('FleetPanel', () => {
       expect(html).toContain(where)
     }
     expect(state.buses.some((b) => b.passengers.length > 0)).toBe(true)
-  })
-})
-
-describe('PassengerStats', () => {
-  it('renders the engine counters and a dash before anyone boards', () => {
-    const initial = passengerSummary(initializeSimulation(DEFAULT_ROUTE, DEFAULT_CONFIG))
-    expect(renderToStaticMarkup(createElement(PassengerStats, { summary: initial }))).toMatch(/data-testid="stat-avg-wait">—</)
-
-    const summary = passengerSummary(advanceSteps(initializeSimulation(DEFAULT_ROUTE, DEFAULT_CONFIG), 1200))
-    const html = renderToStaticMarkup(createElement(PassengerStats, { summary }))
-    expect(html).toContain(`data-testid="stat-generated">${summary.generated.toLocaleString('en-US')}<`)
-    expect(html).toContain(`data-testid="stat-waiting">${summary.waiting}<`)
-    expect(html).toContain(`data-testid="stat-onboard">${summary.onboard}<`)
-    expect(html).toContain(`data-testid="stat-delivered">${summary.delivered}<`)
-    expect(html).toContain(`data-testid="stat-avg-wait">${formatWait(summary.averageBoardingWait!)}<`)
   })
 })
 
@@ -201,7 +204,18 @@ describe('PlaybackControls', () => {
     const html = renderToStaticMarkup(createElement(PlaybackControls, { ...base, status: 'paused', currentTime: 3725 }))
     expect(html).toContain('01:02:05')
     expect(html).toContain('Resume')
-    expect(html).toMatch(/aria-checked="true"[^>]*>10×/)
+    // Exactly one native radio is checked, and it is the 10× segment.
+    expect(count(html, 'checked=""')).toBe(1)
+    expect(html).toMatch(/<label class="segment active"><input class="segment-input" type="radio" name="playback-speed" checked="" value="10"\/>10×<\/label>/)
+  })
+
+  it('uses native radio inputs in one named group, labelled by the visible heading (FIX-005)', () => {
+    const html = renderToStaticMarkup(createElement(PlaybackControls, { ...base, status: 'ready' }))
+    expect(count(html, 'type="radio" name="playback-speed"')).toBe(PLAYBACK_SPEEDS.length)
+    expect(html).toContain('role="radiogroup" aria-labelledby="speed-label"')
+    expect(html).toContain('id="speed-label"')
+    expect(html).not.toContain('role="radio"') // no custom ARIA radios left
+    expect(html).not.toContain('aria-checked')
   })
 
   it('offers Pause while running and disables Start/Step when finished', () => {
@@ -211,11 +225,117 @@ describe('PlaybackControls', () => {
   })
 })
 
-describe('PendingPanel', () => {
-  it('labels comparison metrics as not implemented and shows no numbers', () => {
-    const html = renderToStaticMarkup(createElement(PendingPanel))
-    expect(html).toContain('Not implemented')
-    const values = [...html.matchAll(/class="metric-value"[^>]*>([^<]*)</g)].map((m) => m[1])
-    expect(values).toEqual(['—', '—', '—', '—'])
+describe('DetailPanel strategy switch (FIX-005)', () => {
+  it('is a native radio group with an accessible name, Holding selected by default', () => {
+    const c = createComparison(DEFAULT_ROUTE, DEFAULT_CONFIG)
+    const html = renderToStaticMarkup(createElement(DetailPanel, { baseline: c.baseline, optimized: c.optimized }))
+    expect(html).toContain('role="radiogroup" aria-label="Strategy details"')
+    expect(count(html, 'type="radio" name="detail-strategy"')).toBe(2)
+    expect(count(html, 'checked=""')).toBe(1)
+    expect(html).toMatch(/checked="" value="optimized"/)
+    expect(html).not.toContain('role="radio"')
+    expect(html).toContain('data-strategy="optimized"')
+  })
+})
+
+describe('comparison charts bundle and re-rendering (FIX-007)', () => {
+  const srcDir = join(process.cwd(), 'src')
+  const files = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? files(join(dir, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [join(dir, e.name)] : [],
+    )
+
+  it('imports Recharts only from the lazily loaded chart grid', () => {
+    const importers = files(srcDir).filter((f) => /from ['"]recharts['"]/.test(readFileSync(f, 'utf8')))
+    expect(importers.map((f) => relative(srcDir, f))).toEqual([join('components', 'ComparisonChartGrid.tsx')])
+    // Nobody imports the grid statically; the shell uses a dynamic import().
+    for (const f of files(srcDir)) {
+      const text = readFileSync(f, 'utf8')
+      expect(text).not.toMatch(/^import[^\n]*from ['"]\.\/ComparisonChartGrid['"]/m)
+    }
+    expect(readFileSync(join(srcDir, 'components', 'ComparisonCharts.tsx'), 'utf8')).toContain("import('./ComparisonChartGrid')")
+  })
+
+  it('memoises the chart shell, and history keeps its identity between samples', () => {
+    expect((ComparisonCharts as unknown as { $$typeof: symbol }).$$typeof).toBe(Symbol.for('react.memo'))
+    const c = advanceComparison(createComparison(DEFAULT_ROUTE, DEFAULT_CONFIG), 61)
+    expect(c.history).toHaveLength(1)
+    const next = advanceComparison(c, 30) // no new sample before t = 120
+    expect(next).not.toBe(c)
+    expect(next.history).toBe(c.history) // same array ⇒ memoised charts skip the render
+    expect(advanceComparison(next, 30).history).not.toBe(c.history)
+  })
+
+  it('shows the empty state before two samples and a loading state while the chart chunk loads', () => {
+    expect(renderToStaticMarkup(createElement(ComparisonCharts, { history: [] }))).toContain('data-testid="charts-empty"')
+    const c = advanceComparison(createComparison(DEFAULT_ROUTE, DEFAULT_CONFIG), 120)
+    const html = renderToStaticMarkup(createElement(ComparisonCharts, { history: c.history }))
+    expect(html).toContain('data-testid="charts-loading"')
+    expect(html).not.toContain('data-testid="charts-empty"')
+  })
+})
+
+describe('comparison runner', () => {
+  it('builds both strategies from one set of external inputs and identical fleets', () => {
+    const c = createComparison(DEFAULT_ROUTE, DEFAULT_CONFIG)
+    expect(c.optimized.inputs).toBe(c.baseline.inputs)
+    expect(c.baseline.config.strategy).toBe('baseline')
+    expect(c.optimized.config.strategy).toBe('optimized')
+    expect(c.optimized.buses).toEqual(c.baseline.buses)
+    expect({ ...c.optimized.config, strategy: 'baseline' }).toEqual(c.baseline.config)
+  })
+
+  it('keeps the two simulations on the same clock and samples history each minute', () => {
+    const c = advanceComparison(createComparison(DEFAULT_ROUTE, DEFAULT_CONFIG), 185)
+    expect(c.optimized.currentTime).toBe(c.baseline.currentTime)
+    expect(c.baseline.currentTime).toBe(185)
+    expect(c.history.map((h) => h.time)).toEqual([60, 120, 180])
+    const last = c.history[2]
+    expect(last.baselineWaiting).toBeGreaterThanOrEqual(0)
+  })
+
+  it('matches running each strategy on its own', () => {
+    const c = advanceComparison(createComparison(DEFAULT_ROUTE, DEFAULT_CONFIG), 1500)
+    const solo = advanceSteps(initializeSimulation(DEFAULT_ROUTE, { ...DEFAULT_CONFIG, strategy: 'optimized' }), 1500)
+    expect(c.optimized.buses).toEqual(solo.buses)
+    expect(c.optimized.totalPassengersBoarded).toBe(solo.totalPassengersBoarded)
+  })
+
+  it('stops at the end of the run and adds a final sample', () => {
+    const short = { ...DEFAULT_CONFIG, duration: 90 }
+    const c = advanceComparison(createComparison(DEFAULT_ROUTE, short), 500)
+    expect(c.baseline.currentTime).toBe(90)
+    expect(c.history.map((h) => h.time)).toEqual([60, 90])
+    expect(advanceComparison(c, 10)).toBe(c)
+  })
+})
+
+describe('comparison table', () => {
+  it('shows dashes and no verdicts before there is data', () => {
+    const c = createComparison(DEFAULT_ROUTE, DEFAULT_CONFIG)
+    const html = renderToStaticMarkup(
+      createElement(ComparisonTable, { baseline: computeMetrics(c.baseline), optimized: computeMetrics(c.optimized) }),
+    )
+    expect(html).toContain('Run the simulation to compare')
+    expect(html).not.toContain('verdict-better')
+  })
+
+  it('reports real values, differences, and verdicts from the metrics module', () => {
+    const c = advanceComparison(createComparison(DEFAULT_ROUTE, DEFAULT_CONFIG), 3600)
+    const b = computeMetrics(c.baseline)
+    const o = computeMetrics(c.optimized)
+    const rows = comparisonRows(b, o)
+    const wait = rows.find((r) => r.id === 'avg-wait')!
+    expect(wait.diff.baseline).toBe(b.averageBoardingWait)
+    expect(wait.diff.optimized).toBe(o.averageBoardingWait)
+    expect(wait.diff.difference).toBeCloseTo(o.averageBoardingWait! - b.averageBoardingWait!, 10)
+    const holding = rows.find((r) => r.id === 'holding')!
+    expect(holding.diff.baseline).toBe(0)
+    expect(holding.diff.verdict).toBe(o.holding.totalTime > 0 ? 'worse' : 'same') // a cost, never "better"
+    expect(rows.find((r) => r.id === 'onboard')!.direction).toBeNull()
+
+    const html = renderToStaticMarkup(createElement(ComparisonTable, { baseline: b, optimized: o }))
+    for (const r of rows) expect(html).toContain(`data-testid="row-${r.id}" data-verdict="${r.direction === null ? 'n/a' : r.diff.verdict}"`)
+    expect(html).toContain('data-testid="comparison-summary"')
   })
 })

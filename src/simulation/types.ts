@@ -19,12 +19,22 @@ export type Bus = {
   speed: number;
   capacity: number;
   passengers: Passenger[];
-  status: "moving" | "boarding" | "holding";
+  /**
+   * moving   – travelling between stops
+   * boarding – dwelling: passengers alight and board
+   * holding  – held by the holding policy
+   * waiting  – ready to leave but queued behind a bus still at the same stop
+   */
+  status: "moving" | "boarding" | "holding" | "waiting";
   remainingStopTime: number;
   /** Index (into route.stops) of the next stop this bus will service. */
   nextStopIndex: number;
   /** Index of the stop the bus is currently stopped at, or null while moving. */
   currentStopIndex: number | null;
+  /** When the bus reached its current stop (orders buses at a stop), or null while moving. */
+  stopArrivalTime: number | null;
+  /** Absolute time the current stationary phase ends, or null while moving. */
+  stopEventTime: number | null;
 }
 
 
@@ -105,9 +115,38 @@ export type HoldEvent = {
   busId: number;
   stopId: number;
   holdTime: number;
+  /** Which departure the headway was measured from ("none" if there was no earlier bus). */
+  reference: "recorded" | "projected" | "none";
+  /** Bus whose (recorded or projected) departure was the reference; null for "none". */
+  referenceBusId: number | null;
+  /** time − reference departure (negative when the bus ahead has not left yet); null without a reference. */
+  headway: number | null;
+  passengersOnBoard: number;
 }
 
-export type SimulationEvent = StopServiceEvent | HoldEvent;
+export type QueueEvent = {
+  kind: "queued";
+  time: number;
+  busId: number;
+  stopId: number;
+  /** Seconds the bus must wait for the bus ahead to leave the stop. */
+  waitTime: number;
+}
+
+export type SimulationEvent = StopServiceEvent | HoldEvent | QueueEvent;
+
+/**
+ * Running headway statistics (Welford). A headway is the time between
+ * consecutive departures (including pass-throughs) at one stop.
+ */
+export type HeadwayAccumulator = {
+  count: number;
+  mean: number;
+  /** Sum of squared deviations from the mean. */
+  m2: number;
+  /** Headways below the bunching threshold. */
+  bunched: number;
+}
 
 
 export type SimulationState = {
@@ -130,4 +169,16 @@ export type SimulationState = {
   lastDepartures: (StopDeparture | null)[];
   /** Newest first, capped at MAX_RECENT_EVENTS. */
   recentEvents: SimulationEvent[];
+  /** Headway statistics per stop index. */
+  headwayStats: HeadwayAccumulator[];
+  /** Policy holding that has actually elapsed by currentTime (s); excludes the unexpired part of a hold in progress. */
+  totalHoldingTime: number;
+  /** Elapsed holding × passengers on board while held (passenger-seconds); same cutoff as totalHoldingTime. */
+  totalPassengerHoldingTime: number;
+  /** Hold decisions made so far (a hold counts when decided). */
+  holdCount: number;
+  /** Full durations of the hold decisions made so far, including time after currentTime or after the run ends (s). */
+  totalCommittedHoldingTime: number;
+  /** Time buses have actually spent queued behind another bus at a stop by currentTime (s); not holding. */
+  totalQueuedTime: number;
 }

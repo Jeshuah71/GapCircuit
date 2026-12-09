@@ -1,5 +1,17 @@
 import type { ExternalInputs, Route, SimulationConfig } from "./types";
 
+/**
+ * Supported seeds: integers 0 … 2^32 − 1. createRandom() reduces its seed with
+ * `>>> 0` (unsigned 32-bit), so any other number would silently alias to one
+ * of these; such seeds are rejected instead.
+ */
+export const MIN_SEED = 0;
+export const MAX_SEED = 0xffffffff;
+
+export function isValidSeed(seed: unknown): seed is number {
+  return typeof seed === "number" && Number.isInteger(seed) && seed >= MIN_SEED && seed <= MAX_SEED;
+}
+
 const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isPositiveInteger = (v: number) => Number.isInteger(v) && v > 0;
 
@@ -24,7 +36,7 @@ export function validateSimulationSetup(route: Route, config: SimulationConfig):
   if (!isFiniteNumber(config.busSpeed) || config.busSpeed <= 0) errors.push("busSpeed must be a positive number");
   if (!isFiniteNumber(config.duration) || config.duration < 0) errors.push("duration must be a non-negative number");
   if (!isFiniteNumber(config.timeStep) || config.timeStep <= 0) errors.push("timeStep must be a positive number");
-  if (!Number.isInteger(config.seed)) errors.push("seed must be an integer");
+  if (!isValidSeed(config.seed)) errors.push(`seed must be an integer from ${MIN_SEED} to ${MAX_SEED}`);
   if (config.strategy !== "baseline" && config.strategy !== "optimized") errors.push("strategy must be 'baseline' or 'optimized'");
 
   const { dwell, traffic } = config;
@@ -41,12 +53,21 @@ export function validateSimulationSetup(route: Route, config: SimulationConfig):
   return errors;
 }
 
-/** Returns problems with externally supplied inputs for this route; empty when valid. */
+/**
+ * Returns problems with externally supplied inputs for this route; empty when valid.
+ * Read-only: never mutates or reorders `inputs`.
+ *
+ * Passengers must be in schedule order: by arrivalTime, then by id for equal
+ * arrival times (the order generatePassengers produces). The engine releases
+ * arrivals in exactly this order, so it fixes FIFO boarding deterministically.
+ * Out-of-order input is rejected rather than re-sorted, because both strategies
+ * share one inputs object and must see identical, caller-visible data.
+ */
 export function validateExternalInputs(route: Route, inputs: ExternalInputs): string[] {
   const errors: string[] = [];
   const stopIds = new Set(route.stops.map((s) => s.id));
   const seen = new Set<number>();
-  let previousArrival = -Infinity;
+  let previous: { arrivalTime: number; id: number } | null = null;
 
   for (const p of inputs.passengers) {
     if (seen.has(p.id)) errors.push(`duplicate passenger id ${p.id}`);
@@ -55,10 +76,16 @@ export function validateExternalInputs(route: Route, inputs: ExternalInputs): st
       errors.push(`passenger ${p.id} references an unknown stop`);
     }
     if (p.originStopId === p.destinationStopId) errors.push(`passenger ${p.id} has the same origin and destination`);
-    if (!isFiniteNumber(p.arrivalTime) || p.arrivalTime < previousArrival) {
-      errors.push("passengers must be sorted by arrivalTime");
+    if (!isFiniteNumber(p.arrivalTime) || p.arrivalTime < 0) {
+      errors.push(`passenger ${p.id} arrivalTime must be a finite number >= 0`);
+    } else if (
+      previous &&
+      (p.arrivalTime < previous.arrivalTime || (p.arrivalTime === previous.arrivalTime && !(p.id > previous.id)))
+    ) {
+      errors.push("passengers must be sorted by arrivalTime, then by id for equal arrival times");
+    } else {
+      previous = p;
     }
-    previousArrival = p.arrivalTime;
     if (errors.length > 20) break;
   }
 

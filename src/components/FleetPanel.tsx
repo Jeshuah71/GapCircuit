@@ -3,20 +3,19 @@ import { busColor, formatMeters } from './format'
 
 type Props = { buses: Bus[]; stops: BusStop[] }
 
+/** Fleet list body (used inside DetailPanel). */
+
 const STATUS_TEXT: Record<Bus['status'], string> = {
   moving: 'Moving',
   boarding: 'Boarding',
   holding: 'Holding',
+  waiting: 'Queued',
 }
 
 /** Live fleet table. Every number comes straight from the engine's Bus objects. */
 export function FleetPanel({ buses, stops }: Props) {
   return (
-    <section className="card" aria-labelledby="fleet-heading">
-      <div className="card-head">
-        <h2 id="fleet-heading">Fleet</h2>
-        <span className="muted">{buses.length} buses</span>
-      </div>
+    <div>
       <ul className="fleet" data-testid="fleet-list">
         {buses.map((bus) => {
           const load = bus.capacity > 0 ? bus.passengers.length / bus.capacity : 0
@@ -53,8 +52,8 @@ export function FleetPanel({ buses, stops }: Props) {
       </ul>
       <p className="hint">
         Occupancy, status, and position come from each bus in the engine. Buses stop only when
-        someone alights or boards; dwell time grows with the number of riders.
+        someone alights or boards; they leave a stop in the order they arrived.
       </p>
-    </section>
+    </div>
   )
 }

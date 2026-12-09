@@ -7,7 +7,7 @@ import {
   initializeSimulation,
   stepSimulation,
 } from '../../src/simulation/engine'
-import type { HoldingContext } from '../../src/simulation/holding'
+import { headwayHolding, headwayHoldingV1, type HoldingContext, type HoldingPolicy } from '../../src/simulation/holding'
 import { passengerSummary } from '../../src/simulation/selectors'
 import type { Passenger, SimulationConfig, SimulationState, StopServiceEvent } from '../../src/simulation/types'
 import {
@@ -191,7 +191,10 @@ describe('holding integration point', () => {
     }
     let s = runUntil(small([]), at(31), holdAtB)
     expect(s.buses[0]).toMatchObject({ status: 'holding', remainingStopTime: 6, position: 300 })
-    expect(s.recentEvents[0]).toEqual({ kind: 'hold', time: 30, busId: 1, stopId: B, holdTime: 7 })
+    expect(s.recentEvents[0]).toEqual({
+      kind: 'hold', time: 30, busId: 1, stopId: B, holdTime: 7,
+      reference: 'none', referenceBusId: null, headway: null, passengersOnBoard: 0,
+    })
 
     // Depart B 37 → C 67 → (wrap) A 117 → B 137, hold 7 → depart 144.
     s = runUntil(s, at(145), holdAtB)
@@ -203,9 +206,225 @@ describe('holding integration point', () => {
     expect(atB[0].targetHeadway).toBe(100)
   })
 
-  it('leaves the optimized strategy unimplemented rather than faking it', () => {
-    const s = small([], { strategy: 'optimized' })
-    expect(() => runUntil(s, at(20))).toThrow(/not implemented/)
+})
+
+describe('optimized strategy (headway holding) in the engine', () => {
+  // Small loop, 2 buses at 10 m/s → T = 1000 / 10 / 2 = 50 s; threshold 40 s; cap 25 s.
+  // Bus index 0 starts at 0 m and passes control stop A@100 at t=10 (first departure, no hold).
+  function twoBuses(followerPosition: number) {
+    const base = small([], { busCount: 2, strategy: 'optimized' })
+    return {
+      ...base,
+      buses: [base.buses[0], { ...base.buses[1], position: followerPosition, nextStopIndex: firstStopAtOrAhead(SMALL_ROUTE, followerPosition) }],
+    }
+  }
+
+  it('holds a bunched follower at the control stop and records its departure after the hold', () => {
+    // Follower at 980 m reaches A at t=12: headway 2 s → hold min(25, 40 − 2) = 25 → departs 37.
+    let s = runUntil(twoBuses(980), at(13))
+    expect(s.lastDepartures[0]).toEqual({ busId: 1, time: 10 })
+    expect(s.buses[1]).toMatchObject({ status: 'holding', currentStopIndex: 0, position: 100, remainingStopTime: 24 })
+    expect(s.recentEvents[0]).toEqual({
+      kind: 'hold', time: 12, busId: 2, stopId: A, holdTime: 25,
+      reference: 'recorded', referenceBusId: 1, headway: 2, passengersOnBoard: 0,
+    })
+
+    s = runUntil(s, at(37))
+    expect(s.buses[1]).toMatchObject({ status: 'moving', currentStopIndex: null, nextStopIndex: 1 })
+    expect(s.lastDepartures[0]).toEqual({ busId: 2, time: 37 })
+  })
+
+  it('holds only up to the minimum headway when that is below the cap', () => {
+    // Follower at 700 m reaches A at t=40: headway 30 → hold 10 → departs 50.
+    const s = runUntil(twoBuses(700), at(50))
+    expect(s.recentEvents.find((e) => e.kind === 'hold')).toMatchObject({ busId: 2, time: 40, holdTime: 10 })
+    expect(s.lastDepartures[0]).toEqual({ busId: 2, time: 50 })
+  })
+
+  it('does not hold an evenly spaced follower', () => {
+    // Default spacing (0 m, 500 m): follower reaches A at t=60, headway 50 ≥ 40.
+    const s = runUntil(small([], { busCount: 2, strategy: 'optimized' }), at(61))
+    expect(s.recentEvents.filter((e) => e.kind === 'hold')).toEqual([])
+    expect(s.lastDepartures[0]).toEqual({ busId: 2, time: 60 })
+  })
+
+  it('holds only at the control stop, within the cap, on the default scenario', () => {
+    const cfg = { ...DEFAULT_CONFIG, strategy: 'optimized' as const }
+    const cap = 0.5 * (DEFAULT_ROUTE.length / cfg.busSpeed / cfg.busCount)
+    const holds = new Map<string, { stopId: number; holdTime: number }>()
+    const projections = new Map<string, number>()
+    let verified = 0
+    runToEnd(initializeSimulation(DEFAULT_ROUTE, cfg), (s) => {
+      for (const e of s.recentEvents) if (e.kind === 'hold') holds.set(`${e.busId}@${e.time}`, e)
+      for (const b of s.buses) {
+        if (b.status === 'holding') {
+          expect(b.currentStopIndex).toBe(0)
+          expect(b.remainingStopTime).toBeLessThanOrEqual(cap + 1e-9)
+        }
+      }
+      // Projections must equal the leader's real departure when we observe it.
+      for (const e of s.recentEvents) {
+        if (e.kind === 'hold' && e.reference === 'projected') projections.set(`${e.referenceBusId}`, e.time - e.headway!)
+      }
+      const dep = s.lastDepartures[0]
+      if (dep && projections.has(`${dep.busId}`) && s.buses.find((b) => b.id === dep.busId)!.currentStopIndex !== 0) {
+        expect(dep.time).toBeCloseTo(projections.get(`${dep.busId}`)!, 9)
+        verified++
+      }
+      // Forget projections for buses that have left stop 0 (verified, or overwritten within one step).
+      for (const key of [...projections.keys()]) {
+        if (s.buses.find((b) => b.id === Number(key))!.currentStopIndex !== 0) projections.delete(key)
+      }
+    })
+    expect(verified).toBeGreaterThan(0)
+    expect(holds.size).toBeGreaterThan(0)
+    for (const h of holds.values()) {
+      expect(h.stopId).toBe(DEFAULT_ROUTE.stops[0].id)
+      expect(h.holdTime).toBeGreaterThan(0)
+      expect(h.holdTime).toBeLessThanOrEqual(cap + 1e-9)
+    }
+  })
+
+  it('runs on exactly the same external inputs as baseline and diverges only through holding', () => {
+    const baseline = initializeSimulation(DEFAULT_ROUTE, DEFAULT_CONFIG)
+    const optimized = initializeSimulation(DEFAULT_ROUTE, { ...DEFAULT_CONFIG, strategy: 'optimized' })
+    expect(optimized.inputs).toEqual(baseline.inputs)
+
+    const b = runToEnd(baseline)
+    const o = runToEnd(initializeSimulation(DEFAULT_ROUTE, { ...DEFAULT_CONFIG, strategy: 'optimized' }, baseline.inputs))
+    expect(o.inputs).toBe(b.inputs)
+    expect(o.totalPassengersGenerated).toBe(b.totalPassengersGenerated) // same demand released
+    expect(b.recentEvents.some((e) => e.kind === 'hold')).toBe(false)
+    expect(o).not.toEqual(b)
+  })
+
+  it('is deterministic', () => {
+    const cfg = { ...DEFAULT_CONFIG, strategy: 'optimized' as const, duration: 3600 }
+    expect(runToEnd(initializeSimulation(DEFAULT_ROUTE, cfg))).toEqual(runToEnd(initializeSimulation(DEFAULT_ROUTE, cfg)))
+  })
+})
+
+describe('stale headway reference (regression for review finding 1)', () => {
+  // Small loop, 3 buses, 10 m/s → T = 33.33 s, alpha·T = 26.67 s, cap = 16.67 s.
+  // Bus 1 passes control stop A at t=10 (first departure, recorded).
+  // Bus 2 reaches A at 10.5: headway 0.5 → held to the cap → leaves at 27.1667.
+  // Bus 3 reaches A at 25 while bus 2 is still held.
+  const T = 1000 / 10 / 3
+  const cap = T / 2
+  const bus2Departs = 10.5 + cap
+
+  function threeBuses(passengers: Passenger[] = [], positions = [0, 995, 850]) {
+    const base = small(passengers, { busCount: 3, strategy: 'optimized' })
+    return {
+      ...base,
+      buses: base.buses.map((b, i) => ({
+        ...b,
+        position: positions[i],
+        nextStopIndex: firstStopAtOrAhead(SMALL_ROUTE, positions[i]),
+      })),
+    }
+  }
+  const holdOf = (s: SimulationState, busId: number) =>
+    s.recentEvents.find((e) => e.kind === 'hold' && e.busId === busId)
+
+  it('reproduces the defect with the original policy: headway measured from the stale departure', () => {
+    const s = runUntil(threeBuses(), at(40), headwayHoldingV1)
+    // v1: headway 25 − 10 = 15 → hold 26.67 − 15 = 11.67 → leaves 36.67, only 9.5 s behind bus 2.
+    expect(holdOf(s, 3)).toMatchObject({ time: 25, reference: 'projected', referenceBusId: 2 })
+    expect((holdOf(s, 3) as { holdTime: number }).holdTime).toBeCloseTo(0.8 * T - 15, 9)
+    expect(s.lastDepartures[0]!.time - bus2Departs).toBeCloseTo(0.8 * T - 15 + 25 - bus2Departs, 9)
+    expect(s.lastDepartures[0]!.time - bus2Departs).toBeLessThan(10)
+  })
+
+  it('measures from the projected departure of the bus still at the stop', () => {
+    const s = runUntil(threeBuses(), at(43))
+    const hold = holdOf(s, 3) as { holdTime: number; headway: number; reference: string; referenceBusId: number }
+    expect(hold.reference).toBe('projected')
+    expect(hold.referenceBusId).toBe(2)
+    expect(hold.headway).toBeCloseTo(25 - bus2Departs, 9) // negative: bus 2 has not left yet
+    expect(hold.holdTime).toBeCloseTo(cap, 9) // 26.67 + 2.17 → capped
+    expect(s.lastDepartures[0]).toMatchObject({ busId: 3 })
+    expect(s.lastDepartures[0]!.time).toBeCloseTo(25 + cap, 9)
+    expect(s.lastDepartures[0]!.time - bus2Departs).toBeGreaterThan(14) // 14.5 s vs 9.5 s before
+  })
+
+  it('projects a still-boarding leader’s departure exactly, including its own future hold', () => {
+    // Riders reach A at 10.1–10.4 (after bus 1 passed at 10). Bus 2 boards all 4 at 10.5
+    // (dwell 4 + 4×2.5 = 14 → ready 24.5), then holds 26.67 − 14.5 = 12.17 → leaves 36.67.
+    // Bus 3 arrives at 11 (no riders): projected reference 36.67 → hold capped (16.67) → ready 27.67
+    // → must queue behind bus 2 until 36.67 (no overtaking) → leaves right after it.
+    const riders = [1, 2, 3, 4].map((i) => passenger(A, B, 10 + i / 10, 600 + i))
+    let s = runUntil(threeBuses(riders, [0, 995, 990]), at(28))
+    const hold3 = holdOf(s, 3) as { headway: number; reference: string }
+    expect(hold3.reference).toBe('projected')
+    const projected = 11 - hold3.headway
+    expect(projected).toBeCloseTo(24.5 + (0.8 * T - 14.5), 9)
+    expect(s.buses[2]).toMatchObject({ status: 'waiting', currentStopIndex: 0 })
+
+    s = runUntil(s, at(37))
+    const queued = s.recentEvents.find((e) => e.kind === 'queued')
+    expect(queued).toMatchObject({ busId: 3, stopId: A })
+    expect((queued as { waitTime: number }).waitTime).toBeCloseTo(projected - (11 + cap), 9)
+    // Bus 2 really left at the projected time, and bus 3 left after it, not before.
+    expect(s.lastDepartures[0]).toMatchObject({ busId: 3 })
+    expect(s.lastDepartures[0]!.time).toBe(projected)
+    expect(s.headwayStats[0].count).toBe(2) // 1→2 and 2→3
+  })
+
+  it('never lets a bus leave a stop before a bus that arrived earlier (baseline too)', () => {
+    // Baseline: bus 2 dwells 14 s at A; bus 3 arrives at 11 with nothing to do and must queue.
+    const riders = [1, 2, 3, 4].map((i) => passenger(A, B, 10 + i / 10, 700 + i))
+    const base = threeBuses(riders, [0, 995, 990])
+    const s = runUntil({ ...base, config: { ...base.config, strategy: 'baseline' } }, at(30))
+    expect(s.lastDepartures[0]).toEqual({ busId: 3, time: 24.5 })
+    expect(s.recentEvents.find((e) => e.kind === 'queued')).toMatchObject({ busId: 3, time: 11, waitTime: 13.5 })
+    expect(s.totalQueuedTime).toBe(13.5)
+  })
+
+  it('charges only elapsed queueing when the run ends mid-queue, and the full wait once it is over', () => {
+    // Same baseline queue as above: bus 3 queues during [11, 24.5].
+    const riders = [1, 2, 3, 4].map((i) => passenger(A, B, 10 + i / 10, 750 + i))
+    const base = threeBuses(riders, [0, 995, 990])
+    const baseline = { ...base, config: { ...base.config, strategy: 'baseline' as const } }
+
+    const live = runUntil(baseline, at(15))
+    expect(live.totalQueuedTime).toBeCloseTo(4, 9)
+
+    const cut = runToEnd({ ...baseline, config: { ...baseline.config, duration: 20 } })
+    expect(cut.currentTime).toBe(20)
+    expect(cut.buses[2]).toMatchObject({ status: 'waiting', remainingStopTime: 4.5 })
+    expect(cut.totalQueuedTime).toBeCloseTo(9, 9) // 11 → 20, not the committed 13.5
+    expect(cut.totalHoldingTime).toBe(0) // queueing is never holding
+    expect(stepSimulation(cut)).toBe(cut)
+
+    expect(runUntil(baseline, at(40)).totalQueuedTime).toBeCloseTo(13.5, 9)
+  })
+
+  it('asks the policy once per visit even when the bus queues', () => {
+    const calls: Array<{ bus: number; stop: number; time: number }> = []
+    const spy: HoldingPolicy = (c) => {
+      calls.push({ bus: c.bus.id, stop: c.stopIndex, time: c.time })
+      return headwayHolding(c)
+    }
+    const riders = [1, 2, 3, 4].map((i) => passenger(A, B, 10 + i / 10, 800 + i))
+    const s = runUntil(threeBuses(riders, [0, 995, 990]), at(45), spy)
+    // Projections may evaluate a leader's future decision early (same inputs, same answer),
+    // but every bus is decided at exactly one moment per visit: no repeated decisions.
+    for (const bus of [1, 2, 3]) {
+      const times = new Set(calls.filter((c) => c.bus === bus && c.stop === 0).map((c) => c.time))
+      expect([...times]).toEqual([[10, 24.5, 11][bus - 1]])
+    }
+    const holds = s.recentEvents.filter((e) => e.kind === 'hold' && e.stopId === A).map((e) => e.busId)
+    expect(holds.sort()).toEqual([2, 3])
+  })
+
+  it('rejects non-finite holds and treats negative holds as zero', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => runUntil(small([]), at(11), () => bad)).toThrow(RangeError)
+    }
+    const s = runUntil(small([]), at(11), () => -50)
+    expect(s.lastDepartures[0]).toEqual({ busId: 1, time: 10 })
+    expect(s.holdCount).toBe(0)
   })
 })
 
@@ -266,6 +485,8 @@ describe('invariants over full runs', () => {
     ['default', DEFAULT_CONFIG],
     ['crowded: few small buses, heavy traffic', { ...DEFAULT_CONFIG, duration: 3600, busCount: 3, busCapacity: 20, traffic: { variability: 0.6, windowLength: 120 } }],
     ['large fleet, coarse 5 s steps', { ...DEFAULT_CONFIG, busCount: 12, busSpeed: 15, timeStep: 5 }],
+    ['optimized (headway holding)', { ...DEFAULT_CONFIG, strategy: 'optimized' }],
+    ['optimized, crowded, coarse 5 s steps', { ...DEFAULT_CONFIG, strategy: 'optimized', busCount: 4, busCapacity: 25, timeStep: 5, traffic: { variability: 0.6, windowLength: 120 } }],
   ]
 
   it.each(scenarios)('%s', (_name, cfg) => {
@@ -359,6 +580,9 @@ describe('invalid configuration', () => {
     ['negative duration', { duration: -1 }],
     ['zero time step', { timeStep: 0 }],
     ['non-integer seed', { seed: 1.5 }],
+    ['negative seed', { seed: -1 }],
+    ['seed above 2^32 − 1', { seed: 2 ** 32 }],
+    ['NaN seed', { seed: Number.NaN }],
     ['unknown strategy', { strategy: 'magic' as SimulationConfig['strategy'] }],
     ['negative dwell', { dwell: { deadTime: -1, boardingTimePerPassenger: 1, alightingTimePerPassenger: 1 } }],
     ['excessive traffic', { traffic: { variability: 0.95, windowLength: 300 } }],
@@ -391,6 +615,42 @@ describe('invalid configuration', () => {
     for (const inputs of cases) {
       expect(() => initializeSimulation(SMALL_ROUTE, SMALL_CONFIG, inputs)).toThrow(RangeError)
     }
+  })
+
+  it('rejects negative and non-finite arrival times (regression for FIX-006)', () => {
+    for (const arrivalTime of [-1, -0.001, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const inputs = { ...handInputs([]), passengers: [passenger(A, B, arrivalTime, 1)] }
+      expect(() => initializeSimulation(SMALL_ROUTE, SMALL_CONFIG, inputs)).toThrow(/arrivalTime must be a finite number >= 0/)
+    }
+    // 0 is a valid arrival time.
+    expect(() => initializeSimulation(SMALL_ROUTE, SMALL_CONFIG, handInputs([passenger(A, B, 0, 1)]))).not.toThrow()
+  })
+
+  it('rejects equal-time passengers that are not in id order (regression for FIX-006)', () => {
+    const inputs = { ...handInputs([]), passengers: [passenger(A, B, 3, 20), passenger(A, B, 3, 10)] }
+    expect(() => initializeSimulation(SMALL_ROUTE, SMALL_CONFIG, inputs)).toThrow(/then by id for equal arrival times/)
+  })
+
+  it('validates without mutating or reordering the supplied inputs (regression for FIX-006)', () => {
+    const good = deepFreeze(handInputs([passenger(A, B, 3, 31), passenger(A, B, 3, 32), passenger(B, C, 1, 40)]))
+    const bad = deepFreeze({ ...handInputs([]), passengers: [passenger(A, B, 3, 52), passenger(A, B, 3, 51)] })
+    const goodCopy = structuredClone(good)
+    const badCopy = structuredClone(bad)
+    const s = initializeSimulation(SMALL_ROUTE, SMALL_CONFIG, good) // frozen: any mutation would throw
+    expect(s.inputs).toBe(good)
+    expect(() => initializeSimulation(SMALL_ROUTE, SMALL_CONFIG, bad)).toThrow(RangeError)
+    expect(good).toEqual(goodCopy)
+    expect(bad).toEqual(badCopy)
+  })
+
+  it('boards equal-time passengers first-come in id order, deterministically (FIX-006)', () => {
+    // Three riders arrive at A at the same instant; capacity 2 → ids 61, 62 board, 63 is left.
+    const riders = [passenger(A, B, 5, 61), passenger(A, C, 5, 62), passenger(A, B, 5, 63)]
+    const run = () => runUntil(small(riders, { busCapacity: 2 }), at(11))
+    const s = run()
+    expect(ids(s.buses[0].passengers)).toEqual([61, 62])
+    expect(ids(s.route.stops[0].waitingPassengers)).toEqual([63])
+    expect(run()).toEqual(s)
   })
 
   it('explains what is wrong', () => {

@@ -43,37 +43,315 @@
 }
 
 /* ---------- Layout ---------- */
-.layout {
+.dashboard {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: auto auto auto 1fr;
+  grid-template-columns: minmax(0, 1fr) 380px;
   grid-template-areas:
-    'map side'
-    'stats side'
-    'fleet side'
-    'traffic side';
+    'playback playback'
+    'maps maps'
+    'main side';
   gap: 20px;
   align-items: start;
 }
-.map-area {
-  grid-area: map;
+.area-playback {
+  grid-area: playback;
 }
-.sidebar {
+.area-maps {
+  grid-area: maps;
+  min-width: 0;
+}
+.area-main {
+  grid-area: main;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.area-side {
   grid-area: side;
   display: grid;
   gap: 20px;
-}
-.fleet-area {
-  grid-area: fleet;
   min-width: 0;
 }
-.stats-area {
-  grid-area: stats;
+
+/* Playback as a horizontal bar on wide screens */
+.playback .playback-body {
+  display: grid;
+  gap: 14px;
+}
+@media (min-width: 1081px) {
+  .playback .playback-body {
+    grid-template-columns: minmax(240px, 1fr) auto minmax(280px, 1fr);
+    align-items: center;
+    gap: 20px;
+  }
+  .playback .button-row {
+    margin: 0;
+    grid-template-columns: repeat(3, auto);
+  }
+  .playback .button-row .btn {
+    min-width: 108px;
+  }
+  .playback .field {
+    margin-top: 0;
+  }
+  .playback .clock {
+    grid-template-columns: auto 1fr;
+    column-gap: 14px;
+    align-items: baseline;
+  }
+  .playback .clock-label {
+    grid-column: 1 / -1;
+  }
+  .playback .progress {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- Maps ---------- */
+.maps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.map-pane {
+  margin: 0;
   min-width: 0;
 }
-.traffic-area {
-  grid-area: traffic;
+.map-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+  font-size: 0.92rem;
+}
+.map-kpis {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--text-3);
+}
+.map-kpis b {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.strategy-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+.strategy-baseline {
+  background: #eb6834;
+}
+.strategy-optimized {
+  background: #2a78d6;
+}
+.maps-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 24px;
+  margin-top: 12px;
+}
+.stop-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
+.stop-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.stop-num {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-size: 0.64rem;
+  font-weight: 750;
+}
+/* Traffic list in the narrow sidebar: name on its own line. */
+.area-side .traffic-row {
+  grid-template-columns: minmax(0, 1fr) 40px 84px;
+  grid-template-areas:
+    'name name name'
+    'meter value level';
+  row-gap: 4px;
+}
+.area-side .traffic-name {
+  grid-area: name;
+  white-space: normal;
+}
+.area-side .traffic-meter {
+  grid-area: meter;
+  display: block;
+}
+.area-side .traffic-value {
+  grid-area: value;
+}
+.area-side .traffic-level {
+  grid-area: level;
+}
+.legend-queue {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.route-map.compact .map-stop-number {
+  font-size: 14px;
+}
+.route-map.compact .map-queue text {
+  font-size: 15px;
+}
+.route-map.compact .map-bus-id {
+  font-size: 16px;
+}
+
+/* ---------- Comparison table ---------- */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: -4px 0 12px;
+  font-size: 0.84rem;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.compare-table th,
+.compare-table td {
+  padding: 8px 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.compare-table thead th {
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  background: var(--surface-2);
+}
+.compare-table thead th:first-child,
+.compare-table tbody th {
+  text-align: left;
+}
+.compare-table tbody th {
+  font-weight: 600;
+}
+.compare-table .strategy-dot {
+  margin-right: 4px;
+  vertical-align: 0;
+}
+.row-hint {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.verdict-better {
+  background: #e7f7ee;
+  color: #137a3f;
+}
+.verdict-worse {
+  background: #fdecec;
+  color: #b42318;
+}
+.verdict-same {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+/* ---------- Charts ---------- */
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.chart {
+  margin: 0;
   min-width: 0;
+}
+.chart figcaption {
+  display: grid;
+  gap: 1px;
+  margin-bottom: 6px;
+  font-size: 0.84rem;
+}
+.chart figcaption .muted {
+  font-size: 0.74rem;
+}
+.chart-body {
+  height: 220px;
+}
+
+/* ---------- Details ---------- */
+.detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.subhead {
+  margin: 0 0 8px;
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+.compact-seg {
+  padding: 3px;
+}
+.compact-seg .segment {
+  min-height: 28px;
+  font-size: 0.78rem;
+}
+.holding-box {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid #c9d6f7;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.holding-box p {
+  margin: 6px 0 0;
 }
 
 /* ---------- Cards ---------- */
@@ -180,9 +458,6 @@
   font-size: 12px;
   font-weight: 750;
 }
-.stop-legend {
-  display: none;
-}
 .map-queue rect {
   fill: #eef2f7;
   stroke: none;
@@ -242,48 +517,6 @@
   background: #f97316;
 }
 
-/* ---------- Passenger stats ---------- */
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-.stat-tile {
-  display: grid;
-  gap: 1px;
-  align-content: start;
-  padding: 10px 12px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  min-width: 0;
-}
-.stat-tile dt {
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--text-3);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.stat-tile dd {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.stat-sub {
-  font-size: 0.7rem;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* ---------- Traffic ---------- */
 .traffic-list {
@@ -499,6 +732,39 @@ input[type='range']:focus-visible {
 }
 
 /* ---------- Fields ---------- */
+.seed-row {
+  display: flex;
+  gap: 8px;
+}
+.text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.text-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.text-input[aria-invalid='true'] {
+  border-color: var(--warn-text);
+}
+.seed-message {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-3);
+}
+.seed-message.seed-error {
+  color: var(--warn-text);
+  font-weight: 600;
+}
 .field {
   margin-top: 14px;
 }
@@ -554,6 +820,23 @@ input[type='range'] {
   border: 0;
   border-radius: 7px;
   cursor: pointer;
+}
+.segment {
+  position: relative;
+}
+/* Native radio stretched transparently over its segment: real radio semantics and keyboard, custom look. */
+.segment-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.segment:has(> .segment-input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .segment.active {
   background: var(--surface);
@@ -661,39 +944,6 @@ input[type='range'] {
   text-overflow: ellipsis;
 }
 
-/* ---------- Pending metrics ---------- */
-.metric-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  margin-top: 14px;
-}
-.metric-tile {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 12px;
-  align-items: center;
-  padding: 10px 12px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-.metric-name {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-2);
-}
-.metric-value {
-  grid-row: span 2;
-  font-size: 1.4rem;
-  font-weight: 650;
-  color: #b4bfcd;
-  line-height: 1;
-}
-.metric-detail {
-  font-size: 0.72rem;
-  color: var(--text-3);
-}
 
 .footer {
   margin-top: 24px;
@@ -704,66 +954,44 @@ input[type='range'] {
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1280px) {
-  .stat-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+  .chart-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 1080px) {
-  .layout {
+  .dashboard {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
     grid-template-areas:
-      'map'
-      'stats'
-      'side'
-      'fleet'
-      'traffic';
+      'playback'
+      'maps'
+      'main'
+      'side';
   }
-  .sidebar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-  }
-  .sidebar > :last-child {
-    grid-column: 1 / -1;
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .app {
     padding: 14px 12px 24px;
   }
   .topbar-meta {
     display: none;
   }
-  .sidebar {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .card {
     padding: 14px;
   }
-  /* Stop names are unreadable at phone scale inside the SVG; list them instead. */
-  .map-stop-label {
-    display: none;
+  .maps-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .map-stop-number {
-    font-size: 14px;
+  .chart-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .map-bus-id {
-    font-size: 15px;
-  }
-  .stop-legend {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 12px;
-    margin: 12px 0 0;
-    padding-left: 22px;
-    font-size: 0.8rem;
-    color: var(--text-2);
-  }
-  .stop-legend li::marker {
-    color: var(--accent);
-    font-weight: 700;
+  .map-kpis {
+    margin-left: 0;
+    width: 100%;
   }
   .fleet-row {
     grid-template-columns: 28px minmax(0, 1fr) 84px;
@@ -771,16 +999,39 @@ input[type='range'] {
   .fleet-status {
     display: none;
   }
-  .stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .traffic-row {
     grid-template-columns: minmax(0, 1fr) 40px 80px;
   }
   .traffic-meter {
     display: none;
   }
-  .map-legend {
-    font-size: 0.74rem;
+  .stop-key {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .compare-table th,
+  .compare-table td {
+    padding: 7px 8px;
+  }
+}
+
+/* ---------- Chart load failure ---------- */
+.chart-error {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warn-text);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 12px 14px;
+}
+.chart-error-title {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--warn-text);
+}
+.chart-error-body {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-2);
 }

@@ -1,11 +1,9 @@
-import { EventLog } from './components/EventLog'
-import { FleetPanel } from './components/FleetPanel'
-import { TRAFFIC_COLORS } from './components/format'
+import { ComparisonCharts } from './components/ComparisonCharts'
+import { ComparisonMaps } from './components/ComparisonMaps'
+import { ComparisonTable } from './components/ComparisonTable'
+import { DetailPanel } from './components/DetailPanel'
 import { ParameterPanel } from './components/ParameterPanel'
-import { PassengerStats } from './components/PassengerStats'
-import { PendingPanel } from './components/PendingPanel'
 import { PlaybackControls } from './components/PlaybackControls'
-import { RouteMap } from './components/RouteMap'
 import { TrafficPanel } from './components/TrafficPanel'
 import {
   DEFAULT_CONFIG,
@@ -14,77 +12,46 @@ import {
   PARAM_LIMITS,
   PLAYBACK_SPEEDS,
 } from './data/defaultScenario'
-import { useSimulationPlayback } from './hooks/useSimulationPlayback'
-import { currentTrafficFactors, passengerSummary } from './simulation/selectors'
+import { useComparisonPlayback } from './hooks/useComparisonPlayback'
+import { CONTROL_STOP_INDEX } from './simulation/holding'
+import { computeMetrics } from './simulation/metrics'
+import { currentTrafficFactors } from './simulation/selectors'
 import './App.css'
 
 function App() {
-  const sim = useSimulationPlayback(DEFAULT_ROUTE, DEFAULT_CONFIG, DEFAULT_PLAYBACK_SPEED)
-  const { state } = sim
-  const trafficFactors = currentTrafficFactors(state)
+  const sim = useComparisonPlayback(DEFAULT_ROUTE, DEFAULT_CONFIG, DEFAULT_PLAYBACK_SPEED)
+  const { baseline, optimized, history } = sim.comparison
+  // Traffic is a shared external input: identical for both strategies.
+  const trafficFactors = currentTrafficFactors(baseline)
+  const baselineMetrics = computeMetrics(baseline)
+  const optimizedMetrics = computeMetrics(optimized)
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-            <rect x="3" y="7" width="26" height="18" rx="9" fill="none" stroke="currentColor" strokeWidth="3.5" />
-            <circle cx="22" cy="7" r="4" fill="#f97316" stroke="#fff" strokeWidth="1.5" />
+          {/* Circular route with three evenly spaced vehicles: equal headways. */}
+          <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true" data-testid="brand-logo">
+            <circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" strokeWidth="3" />
+            <circle cx="25.53" cy="21.5" r="3.6" fill="currentColor" stroke="#fff" strokeWidth="1.5" />
+            <circle cx="6.47" cy="21.5" r="3.6" fill="currentColor" stroke="#fff" strokeWidth="1.5" />
+            <circle cx="16" cy="5" r="3.6" fill="#f97316" stroke="#fff" strokeWidth="1.5" />
           </svg>
           <div>
-            <h1>TransitFlow</h1>
-            <p className="tagline">Bus bunching simulator</p>
+            <h1>GapCircuit</h1>
+            <p className="tagline">Deterministic transit simulation &amp; headway optimization</p>
           </div>
         </div>
-        <span className="topbar-meta">Fictional city · client-side · deterministic</span>
+        <span className="topbar-meta">Every second between buses matters.</span>
       </header>
 
-      <main className="layout">
-        <section className="card map-card map-area" aria-labelledby="map-heading">
-          <div className="card-head">
-            <div>
-              <h2 id="map-heading">{state.route.name}</h2>
-              <p className="muted">
-                Meridian City · {state.route.stops.length} stops · 8,000 m clockwise loop
-              </p>
-            </div>
-          </div>
-          <div className="map-frame">
-            <RouteMap state={state} trafficFactors={trafficFactors} />
-          </div>
-          <ul className="map-legend" aria-label="Map legend">
-            <li>
-              <span className="swatch" style={{ background: TRAFFIC_COLORS.slowed }} /> Slowed traffic
-            </li>
-            <li>
-              <span className="swatch" style={{ background: TRAFFIC_COLORS.congested }} /> Congested
-            </li>
-            <li>
-              <span className="legend-ring" /> Badge ring = occupancy
-            </li>
-            <li>
-              <span className="legend-filled" /> Filled badge = stopped at a stop
-            </li>
-          </ul>
-          <ol className="stop-legend" aria-label="Stops">
-            {state.route.stops.map((stop) => (
-              <li key={stop.id}>
-                {stop.name} <span className="muted">· {stop.waitingPassengers.length} waiting</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <div className="stats-area">
-          <PassengerStats summary={passengerSummary(state)} />
-        </div>
-
-        <aside className="sidebar">
+      <main className="dashboard">
+        <div className="area-playback">
           <PlaybackControls
             status={sim.status}
-            currentTime={state.currentTime}
-            duration={state.config.duration}
-            timeStep={state.config.timeStep}
+            currentTime={baseline.currentTime}
+            duration={baseline.config.duration}
+            timeStep={baseline.config.timeStep}
             speed={sim.speed}
             speeds={PLAYBACK_SPEEDS}
             onStart={sim.start}
@@ -93,35 +60,46 @@ function App() {
             onReset={sim.reset}
             onSpeedChange={sim.setSpeed}
           />
+        </div>
+
+        <div className="area-maps">
+          <ComparisonMaps
+            trafficFactors={trafficFactors}
+            sides={[
+              { title: 'Traditional', state: baseline, metrics: baselineMetrics },
+              { title: 'Headway holding', state: optimized, metrics: optimizedMetrics },
+            ]}
+          />
+        </div>
+
+        <div className="area-main">
+          <ComparisonTable baseline={baselineMetrics} optimized={optimizedMetrics} />
+          <ComparisonCharts history={history} />
+          <DetailPanel baseline={baseline} optimized={optimized} />
+        </div>
+
+        <aside className="area-side">
           <ParameterPanel
-            config={state.config}
-            routeLength={state.route.length}
-            stopCount={state.route.stops.length}
+            config={sim.config}
+            controlStopName={DEFAULT_ROUTE.stops[CONTROL_STOP_INDEX].name}
+            routeLength={DEFAULT_ROUTE.length}
+            stopCount={DEFAULT_ROUTE.stops.length}
             limits={PARAM_LIMITS}
             onChange={sim.updateConfig}
           />
-          <EventLog events={state.recentEvents} stops={state.route.stops} />
-          <PendingPanel />
-        </aside>
-
-        <div className="fleet-area">
-          <FleetPanel buses={state.buses} stops={state.route.stops} />
-        </div>
-
-        <div className="traffic-area">
           <TrafficPanel
-            stops={state.route.stops}
+            stops={baseline.route.stops}
             factors={trafficFactors}
-            currentTime={state.currentTime}
-            windowLength={state.inputs.traffic.windowLength}
-            variability={state.config.traffic.variability}
+            currentTime={baseline.currentTime}
+            windowLength={baseline.inputs.traffic.windowLength}
+            variability={baseline.config.traffic.variability}
           />
-        </div>
+        </aside>
       </main>
 
       <footer className="footer">
-        Everything shown comes from the TransitFlow engine running traditional operation.
-        Headway-based holding and comparison metrics are not implemented yet.
+        All figures are computed live by the GapCircuit engine from a seeded, deterministic simulation of a
+        fictional city. Both strategies face identical passengers and traffic.
       </footer>
     </div>
   )

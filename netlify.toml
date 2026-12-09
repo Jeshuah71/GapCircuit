@@ -1,0 +1,25 @@
+# Netlify static deployment for GapCircuit (client-side only; no functions, no backend).
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Match CI (.github/workflows/ci.yml).
+  NODE_VERSION = "24"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    # React/Recharts set inline style attributes, hence 'unsafe-inline' for styles only.
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    # Vite emits content-hashed filenames.
+    Cache-Control = "public, max-age=31536000, immutable"

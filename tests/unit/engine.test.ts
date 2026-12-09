@@ -52,6 +52,8 @@ function bus(overrides: Partial<Bus> = {}): Bus {
     remainingStopTime: 0,
     nextStopIndex: 0,
     currentStopIndex: null,
+    stopArrivalTime: null,
+    stopEventTime: null,
     ...overrides,
   }
 }

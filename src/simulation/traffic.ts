@@ -49,17 +49,32 @@ export function generateTrafficConditions(
   return { windowLength, segmentCount, factors };
 }
 
+/**
+ * The traffic window containing `time`: its index and the time it ends
+ * (Infinity for the last window, which extends past the end of the run).
+ * Windows are half-open, [index·L, (index+1)·L), so at a boundary the new
+ * window applies. The index is corrected against the boundary times actually
+ * used, so `end` is always strictly greater than `time` despite rounding.
+ */
+export function trafficWindowAt(
+  traffic: TrafficConditions,
+  time: number
+): { index: number; end: number } {
+  const L = traffic.windowLength;
+  const last = traffic.factors.length - 1;
+  let index = Math.min(last, Math.max(0, Math.floor(time / L)));
+  while (index < last && (index + 1) * L <= time) index++;
+  while (index > 0 && index * L > time) index--;
+  return { index, end: index < last ? (index + 1) * L : Infinity };
+}
+
 /** Speed multiplier for `segment` at simulation time `time` (last window extends past the end). */
 export function trafficFactorAt(
   traffic: TrafficConditions,
   time: number,
   segment: number
 ): number {
-  const window = Math.min(
-    traffic.factors.length - 1,
-    Math.max(0, Math.floor(time / traffic.windowLength))
-  );
-  return traffic.factors[window][segment];
+  return traffic.factors[trafficWindowAt(traffic, time).index][segment];
 }
 
 /** Free-flow conditions (factor 1 everywhere). Useful for tests and comparisons. */

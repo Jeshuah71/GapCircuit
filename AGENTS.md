@@ -1,7 +1,8 @@
-# AGENTS.md — rules for AI agents working on TransitFlow
+# AGENTS.md — rules for AI agents working on GapCircuit
 
-TransitFlow is a client-side simulator that shows bus bunching and compares
-**traditional operation** against a **headway-based holding** strategy.
+GapCircuit (renamed from TransitFlow on 2026-12-09) is a client-side
+simulator that shows bus bunching and compares **traditional operation**
+against a **headway-based holding** strategy.
 Stack: React, TypeScript (strict), Vite, SVG, Recharts, Vitest, Playwright,
 GitHub Actions, Netlify.
 
