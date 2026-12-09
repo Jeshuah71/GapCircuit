@@ -29,9 +29,9 @@ export const MAP_WIDTH = 1000
 export const MAP_HEIGHT = 640
 
 export const ROUTE_LAYOUT: LoopLayout = {
-  left: 150,
+  left: 200,
   top: 130,
-  right: 850,
+  right: 800,
   bottom: 500,
   radius: 120,
 }
@@ -108,4 +108,21 @@ export function loopPathD(l: LoopLayout): string {
     `A ${r} ${r} 0 0 1 ${left + r} ${top}`,
     'Z',
   ].join(' ')
+}
+
+/** SVG polyline points tracing the route forward from `from` to `to` metres (wrapping). */
+export function segmentPoints(
+  l: LoopLayout,
+  from: number,
+  to: number,
+  routeLength: number,
+  samples = 48,
+): string {
+  const span = (((to - from) % routeLength) + routeLength) % routeLength || routeLength
+  const pts: string[] = []
+  for (let i = 0; i <= samples; i++) {
+    const p = routePoint(l, from + (span * i) / samples, routeLength)
+    pts.push(`${p.x.toFixed(2)},${p.y.toFixed(2)}`)
+  }
+  return pts.join(' ')
 }

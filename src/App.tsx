@@ -1,8 +1,12 @@
+import { EventLog } from './components/EventLog'
 import { FleetPanel } from './components/FleetPanel'
+import { TRAFFIC_COLORS } from './components/format'
 import { ParameterPanel } from './components/ParameterPanel'
+import { PassengerStats } from './components/PassengerStats'
 import { PendingPanel } from './components/PendingPanel'
 import { PlaybackControls } from './components/PlaybackControls'
 import { RouteMap } from './components/RouteMap'
+import { TrafficPanel } from './components/TrafficPanel'
 import {
   DEFAULT_CONFIG,
   DEFAULT_PLAYBACK_SPEED,
@@ -11,11 +15,13 @@ import {
   PLAYBACK_SPEEDS,
 } from './data/defaultScenario'
 import { useSimulationPlayback } from './hooks/useSimulationPlayback'
+import { currentTrafficFactors, passengerSummary } from './simulation/selectors'
 import './App.css'
 
 function App() {
   const sim = useSimulationPlayback(DEFAULT_ROUTE, DEFAULT_CONFIG, DEFAULT_PLAYBACK_SPEED)
   const { state } = sim
+  const trafficFactors = currentTrafficFactors(state)
 
   return (
     <div className="app">
@@ -39,19 +45,39 @@ function App() {
             <div>
               <h2 id="map-heading">{state.route.name}</h2>
               <p className="muted">
-                Meridian City · {state.route.stops.length} stops · clockwise loop
+                Meridian City · {state.route.stops.length} stops · 8,000 m clockwise loop
               </p>
             </div>
           </div>
           <div className="map-frame">
-            <RouteMap state={state} />
+            <RouteMap state={state} trafficFactors={trafficFactors} />
           </div>
+          <ul className="map-legend" aria-label="Map legend">
+            <li>
+              <span className="swatch" style={{ background: TRAFFIC_COLORS.slowed }} /> Slowed traffic
+            </li>
+            <li>
+              <span className="swatch" style={{ background: TRAFFIC_COLORS.congested }} /> Congested
+            </li>
+            <li>
+              <span className="legend-ring" /> Badge ring = occupancy
+            </li>
+            <li>
+              <span className="legend-filled" /> Filled badge = stopped at a stop
+            </li>
+          </ul>
           <ol className="stop-legend" aria-label="Stops">
             {state.route.stops.map((stop) => (
-              <li key={stop.id}>{stop.name}</li>
+              <li key={stop.id}>
+                {stop.name} <span className="muted">· {stop.waitingPassengers.length} waiting</span>
+              </li>
             ))}
           </ol>
         </section>
+
+        <div className="stats-area">
+          <PassengerStats summary={passengerSummary(state)} />
+        </div>
 
         <aside className="sidebar">
           <PlaybackControls
@@ -74,17 +100,28 @@ function App() {
             limits={PARAM_LIMITS}
             onChange={sim.updateConfig}
           />
+          <EventLog events={state.recentEvents} stops={state.route.stops} />
           <PendingPanel />
         </aside>
 
         <div className="fleet-area">
-          <FleetPanel buses={state.buses} routeLength={state.route.length} />
+          <FleetPanel buses={state.buses} stops={state.route.stops} />
+        </div>
+
+        <div className="traffic-area">
+          <TrafficPanel
+            stops={state.route.stops}
+            factors={trafficFactors}
+            currentTime={state.currentTime}
+            windowLength={state.inputs.traffic.windowLength}
+            variability={state.config.traffic.variability}
+          />
         </div>
       </main>
 
       <footer className="footer">
-        Movement comes from the TransitFlow engine. Passengers, dwell time, traffic, holding,
-        and metrics are not implemented yet.
+        Everything shown comes from the TransitFlow engine running traditional operation.
+        Headway-based holding and comparison metrics are not implemented yet.
       </footer>
     </div>
   )

@@ -5,7 +5,8 @@ import {
   moveBus,
   stepSimulation,
 } from '../../src/simulation/engine'
-import type { Bus, Route, SimulationConfig, SimulationState } from '../../src/simulation/types'
+import { freeFlowTraffic } from '../../src/simulation/traffic'
+import type { Bus, ExternalInputs, Route, SimulationConfig, SimulationState } from '../../src/simulation/types'
 
 const route: Route = {
   id: 1,
@@ -27,7 +28,18 @@ const config: SimulationConfig = {
   timeStep: 1,
   seed: 42,
   strategy: 'baseline',
+  dwell: { deadTime: 4, boardingTimePerPassenger: 2.5, alightingTimePerPassenger: 1.5 },
+  traffic: { variability: 0.3, windowLength: 300 },
 }
+
+/**
+ * Movement-only tests pin the external inputs to "no demand, free flow".
+ * Since T-002 a step also includes dwell at stops and traffic slowdowns, so
+ * exact-position assertions need those exogenous effects switched off.
+ */
+const NO_DEMAND: ExternalInputs = { passengers: [], traffic: freeFlowTraffic(route.stops.length) }
+const movementOnly = (patch: Partial<SimulationConfig> = {}) =>
+  initializeSimulation(route, { ...config, ...patch }, NO_DEMAND)
 
 function bus(overrides: Partial<Bus> = {}): Bus {
   return {
@@ -38,6 +50,8 @@ function bus(overrides: Partial<Bus> = {}): Bus {
     passengers: [],
     status: 'moving',
     remainingStopTime: 0,
+    nextStopIndex: 0,
+    currentStopIndex: null,
     ...overrides,
   }
 }
@@ -89,7 +103,15 @@ describe('initializeBuses', () => {
       expect(b.passengers).toEqual([])
       expect(b.status).toBe('moving')
       expect(b.remainingStopTime).toBe(0)
+      expect(b.currentStopIndex).toBeNull()
     }
+  })
+
+  it('targets the first stop at or ahead of each bus', () => {
+    // Buses at 0, 2000, 4000, 6000 sit exactly on stops 0..3.
+    expect(initializeBuses(route, config).map((b) => b.nextStopIndex)).toEqual([0, 1, 2, 3])
+    // Buses at 0, 2666.7, 5333.3 → stops at 0, 4000, 6000.
+    expect(initializeBuses(route, { ...config, busCount: 3 }).map((b) => b.nextStopIndex)).toEqual([0, 2, 3])
   })
 
   it('gives every bus its own passenger array', () => {
@@ -139,6 +161,15 @@ describe('initializeSimulation', () => {
     expect(state.totalPassengersBoarded).toBe(0)
     expect(state.totalPassengersDelivered).toBe(0)
     expect(state.totalWaitingTime).toBe(0)
+    expect(state.totalDeniedBoardings).toBe(0)
+    expect(state.nextArrivalIndex).toBe(0)
+    expect(state.lastDepartures).toEqual([null, null, null, null])
+    expect(state.recentEvents).toEqual([])
+  })
+
+  it('pre-generates the external inputs, or uses the ones supplied', () => {
+    expect(initializeSimulation(route, config).inputs.passengers.length).toBeGreaterThan(0)
+    expect(movementOnly().inputs).toBe(NO_DEMAND)
   })
 
   it('creates the configured fleet', () => {
@@ -149,6 +180,8 @@ describe('initializeSimulation', () => {
     const state = initializeSimulation(route, config)
     expect(state.config).toEqual(config)
     expect(state.config).not.toBe(config)
+    expect(state.config.dwell).not.toBe(config.dwell)
+    expect(state.config.traffic).not.toBe(config.traffic)
     expect(state.route).not.toBe(route)
     expect(state.route.stops).not.toBe(route.stops)
     state.route.stops.forEach((stop, i) => {
@@ -197,19 +230,19 @@ describe('stepSimulation', () => {
     expect(stepSimulation(state).currentTime).toBe(2.5)
   })
 
-  it('moves every bus by speed × time step', () => {
-    const state = initializeSimulation(route, { ...config, timeStep: 2 })
+  it('moves every bus by speed × time step (free flow, no demand)', () => {
+    const state = movementOnly({ timeStep: 2 })
     expect(stepSimulation(state).buses.map((b) => b.position)).toEqual([20, 2020, 4020, 6020])
   })
 
-  it('wraps buses around the loop over time', () => {
+  it('wraps buses around the loop over time (free flow, no demand)', () => {
     // 4 buses at 2000 m spacing, 10 m/s: after 250 s each has moved 2500 m.
-    const state = run(initializeSimulation(route, { ...config, duration: 1000 }), 250)
+    const state = run(movementOnly({ duration: 1000 }), 250)
     expect(state.buses.map((b) => b.position)).toEqual([2500, 4500, 6500, 500])
   })
 
-  it('preserves spacing between buses (no dwell yet, identical speeds)', () => {
-    const state = run(initializeSimulation(route, { ...config, busCount: 3, duration: 1000 }), 333)
+  it('preserves spacing between buses when nothing perturbs them', () => {
+    const state = run(movementOnly({ busCount: 3, duration: 1000 }), 333)
     const sorted = state.buses.map((b) => b.position).sort((x, y) => x - y)
     const gaps = sorted.map((p, i) => ((sorted[(i + 1) % sorted.length] - p + route.length) % route.length))
     gaps.forEach((gap) => expect(gap).toBeCloseTo(route.length / 3, 6))
@@ -224,8 +257,8 @@ describe('stepSimulation', () => {
     expect(state.buses.map((b) => b.position)).toEqual([0, 2000, 4000, 6000])
   })
 
-  it('keeps unrelated state unchanged', () => {
-    const state = initializeSimulation(route, config)
+  it('keeps unrelated state unchanged (route identity is kept when no queue changes)', () => {
+    const state = movementOnly()
     const next = stepSimulation(state)
     expect(next.route).toBe(state.route)
     expect(next.config).toBe(state.config)
@@ -245,7 +278,7 @@ describe('stepSimulation', () => {
   })
 
   it('shortens the final step so time never exceeds the duration', () => {
-    const start = initializeSimulation(route, { ...config, duration: 10, timeStep: 3 })
+    const start = movementOnly({ duration: 10, timeStep: 3 })
     const times: number[] = []
     let state = start
     for (let i = 0; i < 6; i++) {

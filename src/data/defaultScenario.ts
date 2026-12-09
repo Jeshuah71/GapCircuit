@@ -29,6 +29,15 @@ export const DEFAULT_CONFIG: SimulationConfig = {
   timeStep: 1, // seconds per stepSimulation call
   seed: 42,
   strategy: 'baseline',
+  dwell: {
+    deadTime: 4, // seconds lost per serviced stop
+    boardingTimePerPassenger: 2.5,
+    alightingTimePerPassenger: 1.5,
+  },
+  traffic: {
+    variability: 0.35, // up to 35% speed loss on congested segments
+    windowLength: 300, // traffic conditions change every 5 minutes
+  },
 }
 
 export type ParamLimit = { min: number; max: number; step: number }
@@ -37,6 +46,7 @@ export const PARAM_LIMITS = {
   busCount: { min: 1, max: 12, step: 1 },
   busSpeed: { min: 4, max: 20, step: 0.5 },
   busCapacity: { min: 20, max: 120, step: 5 },
+  trafficVariability: { min: 0, max: 0.6, step: 0.05 },
 } as const satisfies Record<string, ParamLimit>
 
 /** Simulated seconds per real second. */

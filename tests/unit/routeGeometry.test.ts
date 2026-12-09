@@ -5,6 +5,7 @@ import {
   outwardNormal,
   pointOnLoop,
   routePoint,
+  segmentPoints,
 } from '../../src/components/routeGeometry'
 
 const samples = Array.from({ length: 400 }, (_, i) => i / 400)
@@ -69,5 +70,18 @@ describe('route geometry', () => {
   it('maps route metres onto lap fractions', () => {
     expect(routePoint(L, 2000, 8000)).toEqual(pointOnLoop(L, 0.25))
     expect(routePoint(L, 0, 8000)).toEqual(pointOnLoop(L, 0))
+  })
+})
+
+describe('segmentPoints', () => {
+  it('starts and ends at the segment endpoints, wrapping past the route end', () => {
+    const pts = segmentPoints(L, 7000, 1000, 8000, 10).split(' ').map((p) => p.split(',').map(Number))
+    expect(pts).toHaveLength(11)
+    const start = routePoint(L, 7000, 8000)
+    const end = routePoint(L, 1000, 8000)
+    expect(pts[0][0]).toBeCloseTo(start.x, 1)
+    expect(pts[0][1]).toBeCloseTo(start.y, 1)
+    expect(pts[10][0]).toBeCloseTo(end.x, 1)
+    expect(pts[10][1]).toBeCloseTo(end.y, 1)
   })
 })

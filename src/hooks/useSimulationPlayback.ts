@@ -3,7 +3,7 @@ import { initializeSimulation, stepSimulation } from '../simulation/engine'
 import type { Route, SimulationConfig, SimulationState } from '../simulation/types'
 import { advanceSteps, planFrame, playbackStatus, type PlaybackStatus } from './playback'
 
-export type ConfigPatch = Partial<Pick<SimulationConfig, 'busCount' | 'busSpeed' | 'busCapacity'>>
+export type ConfigPatch = Partial<Pick<SimulationConfig, 'busCount' | 'busSpeed' | 'busCapacity' | 'traffic'>>
 
 export type SimulationPlayback = {
   state: SimulationState

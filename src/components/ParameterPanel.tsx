@@ -7,7 +7,7 @@ type Props = {
   config: SimulationConfig
   routeLength: number
   stopCount: number
-  limits: { busCount: ParamLimit; busSpeed: ParamLimit; busCapacity: ParamLimit }
+  limits: { busCount: ParamLimit; busSpeed: ParamLimit; busCapacity: ParamLimit; trafficVariability: ParamLimit }
   onChange: (patch: ConfigPatch) => void
 }
 
@@ -43,6 +43,14 @@ export function ParameterPanel({ config, routeLength, stopCount, limits, onChang
         limit={limits.busCapacity}
         onChange={(v) => onChange({ busCapacity: v })}
       />
+      <Slider
+        id="traffic-variability"
+        label="Traffic variability"
+        value={config.traffic.variability}
+        display={`up to ${Math.round(config.traffic.variability * 100)}% slower`}
+        limit={limits.trafficVariability}
+        onChange={(v) => onChange({ traffic: { ...config.traffic, variability: v } })}
+      />
 
       <dl className="facts">
         <div>
@@ -55,9 +63,14 @@ export function ParameterPanel({ config, routeLength, stopCount, limits, onChang
         </div>
         <div>
           <dt>Seed</dt>
-          <dd>{config.seed}</dd>
+          <dd data-testid="seed">{config.seed}</dd>
         </div>
       </dl>
+      <p className="hint">
+        Dwell: {config.dwell.deadTime} s per stop + {config.dwell.boardingTimePerPassenger} s per boarding +{' '}
+        {config.dwell.alightingTimePerPassenger} s per alighting rider. Passenger demand and traffic are
+        generated from the seed before each run.
+      </p>
 
       <div className="field">
         <span className="field-label" id="strategy-label">

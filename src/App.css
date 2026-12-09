@@ -46,10 +46,12 @@
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto auto 1fr;
   grid-template-areas:
     'map side'
-    'fleet side';
+    'stats side'
+    'fleet side'
+    'traffic side';
   gap: 20px;
   align-items: start;
 }
@@ -63,6 +65,14 @@
 }
 .fleet-area {
   grid-area: fleet;
+  min-width: 0;
+}
+.stats-area {
+  grid-area: stats;
+  min-width: 0;
+}
+.traffic-area {
+  grid-area: traffic;
   min-width: 0;
 }
 
@@ -172,6 +182,209 @@
 }
 .stop-legend {
   display: none;
+}
+.map-queue rect {
+  fill: #eef2f7;
+  stroke: none;
+  filter: none;
+}
+.map-queue circle,
+.map-queue path {
+  fill: #94a3b8;
+}
+.map-queue text {
+  font-size: 11.5px;
+  font-weight: 700;
+  fill: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+.map-queue.active rect {
+  fill: var(--accent-soft);
+}
+.map-queue.active circle,
+.map-queue.active path,
+.map-queue.active text {
+  fill: var(--accent);
+}
+.map-legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
+.map-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.swatch {
+  width: 18px;
+  height: 8px;
+  border-radius: 4px;
+  opacity: 0.7;
+}
+.legend-ring,
+.legend-filled {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 3px solid #e2e8f0;
+}
+.legend-ring {
+  border-top-color: #f97316;
+  border-right-color: #f97316;
+}
+.legend-filled {
+  background: #f97316;
+}
+
+/* ---------- Passenger stats ---------- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.stat-tile {
+  display: grid;
+  gap: 1px;
+  align-content: start;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+.stat-tile dt {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stat-tile dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stat-sub {
+  font-size: 0.7rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Traffic ---------- */
+.traffic-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.traffic-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px 40px 84px;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+}
+.traffic-row:nth-child(odd) {
+  background: var(--surface-2);
+}
+.traffic-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+}
+.traffic-value {
+  text-align: right;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.traffic-level {
+  justify-self: end;
+  font-size: 0.7rem;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.level-free {
+  background: #e7f7ee;
+  color: #137a3f;
+}
+.level-slowed {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+.level-congested {
+  background: #fdecec;
+  color: #b42318;
+}
+
+/* ---------- Events ---------- */
+.event-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.event-row {
+  display: grid;
+  grid-template-columns: 62px 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  font-size: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+.event-row:last-child {
+  border-bottom: 0;
+}
+.event-time {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.event-bus {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+.event-text {
+  min-width: 0;
+  line-height: 1.35;
+}
+.event-text strong {
+  font-weight: 600;
+}
+.event-warn {
+  color: #b42318;
+  font-weight: 600;
+}
+.hint.empty {
+  margin: 0;
 }
 
 /* ---------- Playback ---------- */
@@ -434,6 +647,19 @@ input[type='range'] {
   background: #e7f7ee;
   color: #137a3f;
 }
+.fleet-status.status-boarding {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.fleet-status.status-holding {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+.fleet-where {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* ---------- Pending metrics ---------- */
 .metric-grid {
@@ -477,14 +703,22 @@ input[type='range'] {
 }
 
 /* ---------- Responsive ---------- */
+@media (max-width: 1280px) {
+  .stat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1080px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
     grid-template-areas:
       'map'
+      'stats'
       'side'
-      'fleet';
+      'fleet'
+      'traffic';
   }
   .sidebar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -536,5 +770,17 @@ input[type='range'] {
   }
   .fleet-status {
     display: none;
+  }
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .traffic-row {
+    grid-template-columns: minmax(0, 1fr) 40px 80px;
+  }
+  .traffic-meter {
+    display: none;
+  }
+  .map-legend {
+    font-size: 0.74rem;
   }
 }

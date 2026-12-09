@@ -12,6 +12,28 @@ export function formatMeters(m: number): string {
   return `${Math.round(m).toLocaleString('en-US')} m`
 }
 
+/** Human-friendly duration: "42 s", "3 min 05 s". */
+export function formatWait(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
+  if (s < 60) return `${s} s`
+  return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`
+}
+
+export type TrafficLevel = 'free' | 'slowed' | 'congested'
+
+/** Display buckets for a traffic speed factor (1 = free flow). */
+export function trafficLevel(factor: number): TrafficLevel {
+  if (factor >= 0.9) return 'free'
+  if (factor >= 0.8) return 'slowed'
+  return 'congested'
+}
+
+export const TRAFFIC_COLORS: Record<TrafficLevel, string> = {
+  free: '#22c55e',
+  slowed: '#f59e0b',
+  congested: '#ef4444',
+}
+
 export function metersPerSecondToKmh(v: number): number {
   return v * 3.6
 }
