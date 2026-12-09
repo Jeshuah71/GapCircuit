@@ -67,3 +67,27 @@ export function initializeSimulation(
     totalWaitingTime: 0
   };
 }
+
+
+export function stepSimulation(
+  state: SimulationState
+): SimulationState {
+  const timeStep = Math.min(
+    state.config.timeStep,
+    state.config.duration - state.currentTime
+  );
+
+  if (timeStep <= 0) {
+    return state;
+  }
+
+  const updatedBuses = state.buses.map(bus =>
+    moveBus(bus, state.route.length, timeStep)
+  );
+
+  return {
+    ...state,
+    currentTime: state.currentTime + timeStep,
+    buses: updatedBuses
+  };
+}

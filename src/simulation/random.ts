@@ -3,12 +3,12 @@ export function createRandom(seed: number): () => number {
 
   const multiplier = 1664525;
   const increment = 1013904223;
-  const modules = 2 ** 32;
+  const modulus = 2 ** 32;
 
   return function next(): number {
 
-    state = (multiplier * state) + (increment % modules);
+    state = (multiplier * state + increment) % modulus;
 
-    return state/modules
+    return state/modulus
   }
 }
